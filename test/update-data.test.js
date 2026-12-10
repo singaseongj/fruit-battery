@@ -225,6 +225,31 @@ test('rolling truncation preserves longevity birth and creates no duplicate birt
   assert.equal(twice.entries[0].id, 7);
 });
 
+test('connection loss over 60 minutes marks the open entry dead when the window starts after its birth', () => {
+  const birth = '2025-12-01T00:00:00.000Z';
+  const current = { entries: [{ id: 10, birth, death: null, status: 'alive', detectedAt: birth, timeline: [] }] };
+  const recent = [record(1), record(2)]; // window starts 2026-01-01, after the entry's birth
+  const result = updateLongevityLog(current, recent, false, '2026-01-01T02:00:00.000Z');
+
+  assert.equal(result.entries.length, 1);
+  const [entry] = result.entries;
+  assert.equal(entry.id, 10);
+  assert.equal(entry.status, 'dead');
+  assert.equal(entry.death, '2026-01-01T00:00:02.000Z');
+  assert.equal(entry.timeline.length, 1);
+  assert.equal(entry.timeline[0].note, 'connection loss for more than 60 minutes');
+});
+
+test('connection loss keeps the timeline when the last entry shares the window birth', () => {
+  const birth = '2026-01-01T00:00:01.000Z';
+  const current = { entries: [{ id: 3, birth, death: null, status: 'alive', detectedAt: birth, timeline: [] }] };
+  const result = updateLongevityLog(current, [record(1), record(2)], false, '2026-01-01T02:00:00.000Z');
+
+  assert.equal(result.entries.length, 1);
+  assert.equal(result.entries[0].status, 'dead');
+  assert.equal(result.entries[0].timeline.length, 1);
+});
+
 test('production updater fetches the configured WEB_APP_URL unchanged without limit or after', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fruit-battery-'));
   const dataFile = path.join(directory, 'data.json');

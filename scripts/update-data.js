@@ -371,7 +371,6 @@ function updateLongevityLog(currentLongevity, records, connected, updatedAt) {
   }
 
   const birth = toIsoString(birthMs);
-  const lastEntry = entries[entries.length - 1];
   const hasOpenEntries = entries.some((entry) => !entry.death && String(entry.status || 'alive').toLowerCase() !== 'dead');
 
   const connectionLoss = connected
@@ -382,10 +381,12 @@ function updateLongevityLog(currentLongevity, records, connected, updatedAt) {
     console.log(`[update-data] Longevity note: ${connectionLoss.note}.`);
   }
 
-  const primaryOpenEntry = getOpenPrimaryEntry(entries);
+  // Track the open entry by position: addTimelineEvent returns a new object, so an
+  // identity comparison after it would no longer find the entry to mark dead.
+  const primaryOpenIndex = entries.indexOf(getOpenPrimaryEntry(entries));
 
-  if (connectionLoss.note && primaryOpenEntry) {
-    entries = entries.map((entry) => (entry === primaryOpenEntry ? addTimelineEvent(entry, {
+  if (connectionLoss.note && primaryOpenIndex !== -1) {
+    entries = entries.map((entry, index) => (index === primaryOpenIndex ? addTimelineEvent(entry, {
       at: Number.isFinite(latestTimestampMs) ? toIsoString(latestTimestampMs) : detectedAt,
       detectedAt,
       note: connectionLoss.note
@@ -407,6 +408,7 @@ function updateLongevityLog(currentLongevity, records, connected, updatedAt) {
     return { updatedAt, entries: getEntriesWithStableIds(entries) };
   }
 
+  const lastEntry = entries[entries.length - 1];
   const deathMs = Number.isFinite(latestTimestampMs) ? latestTimestampMs : Date.parse(updatedAt);
   const death = toIsoString(deathMs);
   const deadEntry = withOptionalNote({
@@ -419,8 +421,8 @@ function updateLongevityLog(currentLongevity, records, connected, updatedAt) {
   }, connectionLoss.note);
 
   if (lastEntry?.birth === birth) entries[entries.length - 1] = deadEntry;
-  else if (primaryOpenEntry) {
-    entries = entries.map((entry) => (entry === primaryOpenEntry ? withOptionalNote({
+  else if (primaryOpenIndex !== -1) {
+    entries = entries.map((entry, index) => (index === primaryOpenIndex ? withOptionalNote({
       ...entry,
       death,
       status: 'dead',
