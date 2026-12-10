@@ -37,6 +37,25 @@ test('accepts a valid JSON response', async () => {
   assert.equal(payload.length, 1);
 });
 
+test('skips malformed records instead of rejecting the whole payload', async () => {
+  let calls = 0;
+  const payload = await fetchWithRetry('https://hidden.invalid', {
+    fetchImplementation: async () => {
+      calls += 1;
+      return response(JSON.stringify([record(1), { timestamp: '' }, null, record(2), { timestamp: 'not a date' }]));
+    },
+    retryBaseDelayMs: 0
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(payload.map((item) => item.voltage), [1, 2]);
+});
+
+test('rejects a payload with no valid records', async () => {
+  await assert.rejects(fetchWithRetry('https://hidden.invalid', {
+    fetchImplementation: async () => response(JSON.stringify([{ timestamp: '' }])), retryBaseDelayMs: 0, maxRetries: 1
+  }), /no valid records/);
+});
+
 test('retries HTTP 500 before success', async () => {
   let calls = 0;
   const payload = await fetchWithRetry('https://hidden.invalid', {

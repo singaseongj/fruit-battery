@@ -50,9 +50,26 @@ function sanitizeBodyPrefix(body, maxLength = 160) {
 function validatePayload(payload) {
   if (!Array.isArray(payload)) throw new Error('Unexpected payload: expected an array of records');
 
-  const invalidIndex = payload.findIndex((record) => !isValidRecord(record));
-  if (invalidIndex !== -1) throw new Error(`Unexpected payload: invalid record at index ${invalidIndex}`);
-  return payload;
+  // A single malformed sheet row (e.g. an empty or unparseable timestamp) must not
+  // discard the whole payload. Skip such rows and fail only if nothing usable remains.
+  const invalidIndexes = [];
+  const validRecords = payload.filter((record, index) => {
+    if (isValidRecord(record)) return true;
+    invalidIndexes.push(index);
+    return false;
+  });
+
+  if (invalidIndexes.length > 0) {
+    const shown = invalidIndexes.slice(0, 10).join(', ');
+    const more = invalidIndexes.length > 10 ? `, ... (+${invalidIndexes.length - 10} more)` : '';
+    console.warn(`[update-data] Skipping ${invalidIndexes.length} invalid record(s) at index ${shown}${more}.`);
+  }
+
+  if (payload.length > 0 && validRecords.length === 0) {
+    throw new Error('Unexpected payload: no valid records');
+  }
+
+  return validRecords;
 }
 
 function parseSeoulTimestamp(timestamp) {
@@ -448,8 +465,7 @@ async function fetchWithRetry(url, options = {}) {
       }
 
       try {
-        const payload = JSON.parse(body);
-        validatePayload(payload);
+        const payload = validatePayload(JSON.parse(body));
         console.log(`[update-data] Remote fetch succeeded: HTTP ${response.status}, ${body.length} byte(s), ${payload.length} record(s).`);
         return payload;
       } catch (error) {
